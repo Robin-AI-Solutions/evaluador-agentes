@@ -1,0 +1,2 @@
+{"run_id": "demo-1", "case_id": "q-1", "component": "rag_answer", "input": "¿Capital de Colombia?", "output": "Bogotá", "expected": "Bogotá", "metrics": {"latency_ms": 800}}
+{"run_id": "demo-1", "case_id": "q-2", "component": "rag_answer", "input": "¿Capital de Perú?", "output": "", "expected": "Lima", "metrics": {"latency_ms": 7000}}

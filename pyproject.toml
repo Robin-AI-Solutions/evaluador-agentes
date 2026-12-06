@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "evaluador-agentes"
+version = "0.1.0"
+description = "Evaluador propio de agentes: jueces LLM, evaluadores en código y muestreo en línea sobre RobinLogs"
+requires-python = ">=3.10"
+dependencies = ["pyyaml>=6.0"]
+
+[project.optional-dependencies]
+anthropic = ["anthropic>=0.40.0"]
+robinlogs = ["ruvic-robinlogs-connector @ git+https://github.com/Robin-AI-Solutions/conector-robinlogs.git#subdirectory=lib"]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+evaluador = "evaluador_agentes.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["evaluador_agentes*"]

@@ -1,0 +1,12 @@
+# Evaluadores propios. Marcadores: {input} {output} {expected} {context} {tool_call} {available_tools}
+- name: tono_cordial
+  description: El agente responde con tono cordial y profesional
+  level: case
+  threshold: 0.7
+  requires: [output]
+  prompt: |
+    Evalúa si la respuesta mantiene un tono cordial y profesional.
+    <caso>
+    {output}
+    </caso>
+    Puntúa de 0.0 a 1.0.
