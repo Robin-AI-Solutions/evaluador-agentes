@@ -29,6 +29,7 @@ class RobinLogsSource:
         self.client.submit_verdict(
             result.case.data, score=result.score, passed=bool(result.passed),
             evaluator=evaluator_id, reasoning=result.reasoning,
+            scores=result.scores_map,
         )
 
 
@@ -49,6 +50,7 @@ class JsonlSource:
 
     def submit(self, result: CaseResult, evaluator_id: str) -> None:
         row = {**result.case.data, "score": result.score, "passed": result.passed,
-               "evaluator": evaluator_id, "reasoning": result.reasoning}
+               "evaluator": evaluator_id, "reasoning": result.reasoning,
+               "scores": result.scores_map}
         with self.path_out.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")

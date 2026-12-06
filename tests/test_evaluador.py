@@ -115,3 +115,18 @@ def test_dry_run_writes_nothing(tmp_path):
     out = tmp_path / "out.jsonl"
     summary = run(JsonlSource(src, out), get_specs(["correctness"]), FakeJudge(), dry_run=True)
     assert summary["evaluated"] == 1 and summary["submitted"] == 0 and not out.exists()
+
+
+def test_scores_map_has_per_evaluator_detail():
+    res = evaluate_case(Case({**CASE, "expected": None}), get_specs(["correctness", "correctness_gt"]), FakeJudge())
+    m = res.scores_map
+    assert m["correctness"]["status"] == "ok" and m["correctness"]["score"] == 0.8
+    assert m["correctness_gt"]["status"] == "skipped" and m["correctness_gt"]["score"] is None
+
+
+def test_jsonl_verdict_includes_scores(tmp_path):
+    src = tmp_path / "in.jsonl"
+    src.write_text(json.dumps(CASE) + "\n")
+    out = tmp_path / "out.jsonl"
+    run(JsonlSource(src, out), get_specs(["correctness"]), FakeJudge())
+    assert json.loads(out.read_text())["scores"]["correctness"]["score"] == 0.8

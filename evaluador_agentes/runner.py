@@ -75,7 +75,7 @@ def run(
     sample_rate: float = 1.0,
     limit: int | None = None,
     dry_run: bool = False,
-    evaluator_id: str = "evaluador-agentes@0.1.0",
+    evaluator_id: str = "evaluador-agentes@0.2.0",
 ) -> dict[str, Any]:
     """Evalúa los casos pendientes de la fuente y registra el veredicto de cada uno."""
     pending = [c for c in source.pending() if sampled(c, sample_rate)]

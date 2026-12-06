@@ -11,4 +11,4 @@ __all__ = [
     "all_specs", "get_specs", "code_evaluator", "load_specs_from_yaml",
     "evaluate_case", "run",
 ]
-__version__ = "0.1.0"
+__version__ = "0.2.0"

@@ -60,6 +60,10 @@ class EvaluationResult:
     skipped: bool = False
     error: bool = False
 
+    @property
+    def status(self) -> str:
+        return "skipped" if self.skipped else "error" if self.error else "ok"
+
 
 @dataclass
 class CaseResult:
@@ -79,6 +83,19 @@ class CaseResult:
     def passed(self) -> bool | None:
         s = self.scored
         return all(r.passed for r in s) if s else None
+
+    @property
+    def scores_map(self) -> dict[str, dict[str, Any]]:
+        """Detalle por evaluador para guardarlo en el veredicto (``data["scores"]``)."""
+        return {
+            r.evaluator: {
+                "score": r.score,
+                "passed": r.passed,
+                "status": r.status,
+                "note": (r.reasoning or "")[:300],
+            }
+            for r in self.results
+        }
 
     @property
     def reasoning(self) -> str:
