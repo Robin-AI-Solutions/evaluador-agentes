@@ -8,6 +8,7 @@ from typing import Any, Protocol
 
 from .judge import SYSTEM_PROMPT, Judge, JudgeError, parse_judgement
 from .models import Case, CaseResult, EvaluationPolicy, EvaluationResult, EvaluatorSpec, SkipEvaluation, dumps
+from .profiles import policy_from_config, specs_for_case
 
 
 class Source(Protocol):
@@ -109,21 +110,33 @@ def run(
     sample_rate: float = 1.0,
     limit: int | None = None,
     dry_run: bool = False,
-    evaluator_id: str = "evaluador-agentes@0.2.0",
+    evaluator_id: str = "evaluador-agentes@0.3.0",
+    config: dict[str, Any] | None = None,
+    extra_specs: list[EvaluatorSpec] | None = None,
 ) -> dict[str, Any]:
-    """Evalúa los casos pendientes de la fuente y registra el veredicto de cada uno."""
+    """Evalúa los casos pendientes de la fuente y registra el veredicto de cada uno.
+
+    Con ``config`` (la del bot), cada caso usa ``specs_for_case`` y la política de
+    ``policy_from_config``; si la config no trae ``perfiles`` ni ``evaluators``, se
+    usan los ``specs`` dados. Sin ``config``, todo como antes.
+    """
+    policy = policy_from_config(config)
+    if config is not None and specs and not (config.get("perfiles") or config.get("evaluators")):
+        config = {**config, "evaluators": [s.name for s in specs]}
+    extra = [*specs, *(extra_specs or [])]
     pending = [c for c in source.pending() if sampled(c, sample_rate)]
     if limit is not None:
         pending = pending[:limit]
     results, submitted, failed = [], 0, 0
     for case in pending:
-        result = evaluate_case(case, specs, judge)
+        case_specs = specs if config is None else specs_for_case(case, config, extra)
+        result = evaluate_case(case, case_specs, judge, policy)
         results.append(result)
         if result.score is None:
             failed += 1
             continue
         if not dry_run:
-            source.submit(result, f"{evaluator_id}({','.join(s.name for s in specs)})")
+            source.submit(result, f"{evaluator_id}({','.join(s.name for s in case_specs)})")
             submitted += 1
     judged = [r for r in results if r.score is not None]
     return {
