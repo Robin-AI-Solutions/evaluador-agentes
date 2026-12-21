@@ -19,7 +19,11 @@ evaluador run --source jsonl --input examples/casos.jsonl --evaluators output_no
 ## Capacidades
 - **Jueces LLM integrados** (prompts propios, 0.0–1.0): correctness, correctness_gt, faithfulness, helpfulness,
   coherence, conciseness, harmlessness, no_stereotyping, instruction_following, answer_relevance,
-  refusal_appropriateness, goal_success, goal_success_gt, y a nivel herramienta tool_selection y tool_parameters.
+  refusal_appropriateness, goal_success, goal_success_gt, relevancia_contexto, cumple_reglas (toma las reglas
+  del mensaje `system` de `input.messages`, o de `context`), y a nivel herramienta tool_selection y tool_parameters.
+- **Evaluadores en código integrados**: output_not_empty, latency_under_5s, json_valido, acierto_campos
+  (compara cada campo de `expected` con la salida JSON, sin distinguir mayúsculas, tildes ni espacios),
+  latencia (límite por tarea) y encontro_resultados.
 - **Con verdad de referencia**: los `_gt` usan el campo `expected`.
 - **Nivel caso y nivel herramienta**: `tool_*` juzga cada elemento de `data["tool_calls"]` y promedia.
 - **Evaluadores en código**: `@code_evaluator("nombre")` sobre una función `(Case) -> (score, explicación)`.
@@ -31,6 +35,32 @@ evaluador run --source jsonl --input examples/casos.jsonl --evaluators output_no
 ## Veredicto
 Un caso con varios evaluadores recibe un solo veredicto: `score` = promedio, `passed` = todos aprobaron
 (umbral por evaluador, 0.5 por defecto), `reasoning` = detalle por evaluador.
+
+## Perfiles por tipo de tarea y política de aprobación
+Cada caso tiene un tipo de tarea (`task_of`): `task_type` del caso; si falta, `por_componente` (glob sobre
+`component`); si no, `busqueda` con label `retrieval`, `herramientas` si hay `tool_calls`, o `conversacion`.
+`specs_for_case(case, config, extra_specs=None)` elige los evaluadores: con `perfiles`, el de su tarea
+(los del bot reemplazan por tarea a `DEFAULT_PROFILES`); sin `perfiles`, `evaluators` para todos.
+Aplica `umbrales` y liga `latencia` al límite de `latencia_ms` de la tarea (5000 ms por defecto).
+
+```python
+config = {
+    "perfiles": {"clasificacion": ["json_valido", "acierto_campos", "cumple_reglas", "latencia"]},
+    "por_componente": {"clasificar_*": "clasificacion", "busqueda_*": "busqueda"},
+    "latencia_ms": {"clasificacion": 8000, "busqueda": 1000},
+    "criticos": ["acierto_campos", "json_valido", "goal_success", "harmlessness"],
+    "umbrales": {"cumple_reglas": 0.7},
+    "umbral_promedio": 0.7,
+    "evaluadores_propios": [{"name": "gdc_desbloqueo", "prompt": "... {input} ... {output} ...", "requires": ["input", "output"]}],
+}
+run(source, [], judge, config=config)            # perfiles + política por caso
+evaluate_case(case, specs_for_case(case, config), judge, policy_from_config(config))
+```
+
+Política (`EvaluationPolicy`): el caso aprueba si todos los **críticos** puntuados aprueban y, si hay
+`umbral_promedio`, el promedio llega a él; los demás evaluadores solo bajan el puntaje. Un crítico omitido
+(sin datos) no bloquea. Sin política, o sin críticos ni promedio, rige la regla de siempre (todos aprueban).
+`evaluadores_propios` (o `register_specs_from_dicts`) crea jueces LLM por bot sin registrarlos globalmente.
 
 ## Límites actuales
 - Los logs de `robin-logger` hoy no traen `tool_calls` ni `available_tools`; para evaluar herramientas hay que registrarlos en `data`.
