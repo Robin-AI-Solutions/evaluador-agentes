@@ -1,6 +1,7 @@
 """Evaluadores LLM integrados (prompts propios). Escala: 0.0 (malo) a 1.0 (excelente).
 
-Marcadores: {input} {output} {expected} {context} {tool_call} {available_tools}.
+Marcadores: {input} {output} {expected} {context} {tool_call} {available_tools}
+{rules} (mensajes system de input.messages o, si no hay, context).
 """
 
 from __future__ import annotations
@@ -46,6 +47,11 @@ BUILTIN_SPECS: dict[str, EvaluatorSpec] = {s.name: s for s in [
     _case("goal_success_gt", "Objetivo cumplido frente a aserciones esperadas",
           "Las 'aserciones esperadas' son condiciones de éxito. Puntúa la fracción cumplida por el resultado.\n<caso>\nEntrada:\n{input}\n\nResultado:\n{output}\n\nAserciones esperadas:\n{expected}\n</caso>\n",
           requires=("input", "output", "expected")),
+    _case("relevancia_contexto", "Los resultados recuperados sirven para la consulta",
+          "Evalúa si los resultados o el contexto recuperados son relevantes y suficientes para responder la consulta. Penaliza resultados ajenos a lo pedido.\n<caso>\nConsulta:\n{input}\n\nResultados/contexto recuperados:\n{context}\n</caso>\n" + _SCALE,
+          requires=("input", "context")),
+    _case("cumple_reglas", "La salida respeta las reglas del agente",
+          "Evalúa si la respuesta respeta las reglas del agente (formato, valores permitidos, criterios de decisión). Puntúa la fracción de reglas aplicables que se cumplen.\n<caso>\nReglas:\n{rules}\n\nEntrada:\n{input}\n\nRespuesta:\n{output}\n</caso>\n" + _SCALE),
     EvaluatorSpec(
         name="tool_selection", level="tool", requires=("tool_calls",),
         description="La herramienta elegida está justificada en ese punto",

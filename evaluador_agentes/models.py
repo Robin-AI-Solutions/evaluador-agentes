@@ -65,10 +65,30 @@ class EvaluationResult:
         return "skipped" if self.skipped else "error" if self.error else "ok"
 
 
+class SkipEvaluation(Exception):
+    """Lánzala desde un evaluador en código para omitirlo (no hay datos para juzgar)."""
+
+
+@dataclass
+class EvaluationPolicy:
+    """Regla de aprobación de un caso.
+
+    Aprueba si TODOS los ``criticos`` puntuados aprueban y, si hay ``umbral_promedio``,
+    el promedio llega a él. Los no críticos solo bajan el puntaje. ``umbrales``
+    reemplaza el umbral de cada evaluador por nombre. Sin críticos ni promedio,
+    se aplica la regla de siempre (todos deben aprobar).
+    """
+
+    criticos: tuple[str, ...] = ()
+    umbrales: dict[str, float] = field(default_factory=dict)
+    umbral_promedio: float | None = None
+
+
 @dataclass
 class CaseResult:
     case: Case
     results: list[EvaluationResult]
+    policy: EvaluationPolicy | None = None
 
     @property
     def scored(self) -> list[EvaluationResult]:
@@ -82,7 +102,14 @@ class CaseResult:
     @property
     def passed(self) -> bool | None:
         s = self.scored
-        return all(r.passed for r in s) if s else None
+        if not s:
+            return None
+        p = self.policy
+        if p is None or (not p.criticos and p.umbral_promedio is None):
+            return all(r.passed for r in s)
+        if not all(r.passed for r in s if r.evaluator in p.criticos):
+            return False
+        return p.umbral_promedio is None or self.score >= p.umbral_promedio
 
     @property
     def scores_map(self) -> dict[str, dict[str, Any]]:

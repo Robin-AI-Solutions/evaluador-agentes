@@ -1,4 +1,4 @@
-# Evaluadores propios. Marcadores: {input} {output} {expected} {context} {tool_call} {available_tools}
+# Evaluadores propios. Marcadores: {input} {output} {expected} {context} {tool_call} {available_tools} {rules}
 - name: tono_cordial
   description: El agente responde con tono cordial y profesional
   level: case

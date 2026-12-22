@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from collections import defaultdict
+from dataclasses import replace
 from typing import Any, Protocol
 
 from .judge import SYSTEM_PROMPT, Judge, JudgeError, parse_judgement
-from .models import Case, CaseResult, EvaluationResult, EvaluatorSpec, dumps
+from .models import Case, CaseResult, EvaluationPolicy, EvaluationResult, EvaluatorSpec, SkipEvaluation, dumps
+from .profiles import policy_from_config, specs_for_case
 
 
 class Source(Protocol):
@@ -18,12 +21,34 @@ class _Safe(defaultdict):
         return "(no disponible)"
 
 
+def _text(content: Any) -> str:
+    if isinstance(content, list):  # bloques [{"type": "text", "text": ...}]
+        return "\n".join(b.get("text", "") if isinstance(b, dict) else str(b) for b in content)
+    return content if isinstance(content, str) else dumps(content)
+
+
+def rules_of(case: Case) -> str:
+    """Reglas del agente: los mensajes ``system`` de ``input.messages``; si no hay, ``context``."""
+    data = case.get("input")
+    if isinstance(data, str) and data.lstrip().startswith("{"):
+        try:
+            data = json.loads(data)
+        except ValueError:
+            pass
+    messages = data.get("messages") if isinstance(data, dict) else None
+    system = [_text(m.get("content")) for m in messages or [] if isinstance(m, dict) and m.get("role") == "system"]
+    rules = "\n\n".join(t for t in system if t.strip())
+    return rules or (dumps(case.get("context")) if case.has("context") else "")
+
+
 def _render(spec: EvaluatorSpec, case: Case, tool_call: dict[str, Any] | None = None) -> str:
     values = _Safe(str)
     for key in ("input", "output", "expected", "context"):
         values[key] = dumps(case.get(key))
     values["available_tools"] = dumps(case.get("available_tools"))
     values["tool_call"] = dumps(tool_call)
+    if "{rules}" in spec.prompt:
+        values["rules"] = rules_of(case)
     return spec.prompt.format_map(values)
 
 
@@ -35,6 +60,8 @@ def evaluate_one(case: Case, spec: EvaluatorSpec, judge: Judge | None) -> Evalua
     missing = [f for f in spec.requires if not case.has(f)]
     if missing:
         return EvaluationResult(spec.name, skipped=True, reasoning=f"falta {', '.join(missing)}")
+    if "{rules}" in spec.prompt and not rules_of(case):
+        return EvaluationResult(spec.name, skipped=True, reasoning="faltan reglas (system en input.messages o context)")
     try:
         if spec.kind == "code":
             score, why = spec.func(case)  # type: ignore[misc]
@@ -47,14 +74,22 @@ def evaluate_one(case: Case, spec: EvaluatorSpec, judge: Judge | None) -> Evalua
                 why = "; ".join(r for _, r in scored if r)
             else:
                 score, why = _judge_once(judge, spec, case)
+    except SkipEvaluation as exc:
+        return EvaluationResult(spec.name, skipped=True, reasoning=str(exc))
     except Exception as exc:  # un evaluador fallido no tumba el caso
         return EvaluationResult(spec.name, error=True, reasoning=str(exc) or type(exc).__name__)
     score = max(0.0, min(1.0, float(score)))
     return EvaluationResult(spec.name, round(score, 4), score >= spec.threshold, why)
 
 
-def evaluate_case(case: Case, specs: list[EvaluatorSpec], judge: Judge | None) -> CaseResult:
-    return CaseResult(case, [evaluate_one(case, s, judge) for s in specs])
+def evaluate_case(
+    case: Case, specs: list[EvaluatorSpec], judge: Judge | None, policy: EvaluationPolicy | None = None,
+) -> CaseResult:
+    """Juzga el caso con cada spec. Con ``policy``, sus ``umbrales`` reemplazan los de los specs."""
+    if policy is not None and policy.umbrales:
+        specs = [replace(s, threshold=float(policy.umbrales[s.name])) if s.name in policy.umbrales else s
+                 for s in specs]
+    return CaseResult(case, [evaluate_one(case, s, judge) for s in specs], policy)
 
 
 def sampled(case: Case, rate: float) -> bool:
@@ -75,21 +110,33 @@ def run(
     sample_rate: float = 1.0,
     limit: int | None = None,
     dry_run: bool = False,
-    evaluator_id: str = "evaluador-agentes@0.2.0",
+    evaluator_id: str = "evaluador-agentes@0.3.0",
+    config: dict[str, Any] | None = None,
+    extra_specs: list[EvaluatorSpec] | None = None,
 ) -> dict[str, Any]:
-    """Evalúa los casos pendientes de la fuente y registra el veredicto de cada uno."""
+    """Evalúa los casos pendientes de la fuente y registra el veredicto de cada uno.
+
+    Con ``config`` (la del bot), cada caso usa ``specs_for_case`` y la política de
+    ``policy_from_config``; si la config no trae ``perfiles`` ni ``evaluators``, se
+    usan los ``specs`` dados. Sin ``config``, todo como antes.
+    """
+    policy = policy_from_config(config)
+    if config is not None and specs and not (config.get("perfiles") or config.get("evaluators")):
+        config = {**config, "evaluators": [s.name for s in specs]}
+    extra = [*specs, *(extra_specs or [])]
     pending = [c for c in source.pending() if sampled(c, sample_rate)]
     if limit is not None:
         pending = pending[:limit]
     results, submitted, failed = [], 0, 0
     for case in pending:
-        result = evaluate_case(case, specs, judge)
+        case_specs = specs if config is None else specs_for_case(case, config, extra)
+        result = evaluate_case(case, case_specs, judge, policy)
         results.append(result)
         if result.score is None:
             failed += 1
             continue
         if not dry_run:
-            source.submit(result, f"{evaluator_id}({','.join(s.name for s in specs)})")
+            source.submit(result, f"{evaluator_id}({','.join(s.name for s in case_specs)})")
             submitted += 1
     judged = [r for r in results if r.score is not None]
     return {
